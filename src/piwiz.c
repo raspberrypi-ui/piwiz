@@ -1600,14 +1600,14 @@ static void next_update (PkClient *client, update_type update_stage)
 
             if (strstr (USERGUIDE_LANGS, lc))
             {
-                tmp = g_strdup_printf ("%s%s%s%s", "rpi-userguide-", lc, lpack ? " " : "", lpack);
+                tmp = g_strdup_printf ("%s%s%s%s", "rpi-userguide-", lc, lpack ? " " : "", lpack ? lpack : "");
                 g_free (lpack);
                 lpack = tmp;
             }
 
             if (!g_strcmp0 (lc, "ja"))
             {
-                tmp = g_strdup_printf ("%s%s%s", JAPAN_FONTS, lpack ? " " : "", lpack);
+                tmp = g_strdup_printf ("%s%s%s", JAPAN_FONTS, lpack ? " " : "", lpack ? lpack : "");
                 g_free (lpack);
                 lpack = tmp;
             }
@@ -1678,6 +1678,7 @@ static PkResults *error_handler (PkTask *task, PkClient *client, GAsyncResult *r
         error_box (buf);
         g_free (buf);
         g_object_unref (pkerror);
+        g_object_unref (results);
         return NULL;
     }
 
@@ -1688,6 +1689,7 @@ static gpointer refresh_update_cache (gpointer data)
 {
     PkTask *task = pk_task_new ();
     pk_client_refresh_cache_async (PK_CLIENT (task), TRUE, NULL, (PkProgressCallback) progress, NULL, (GAsyncReadyCallback) refresh_cache_done, NULL);
+    g_object_unref (task);
     return NULL;
 }
 
@@ -1701,6 +1703,7 @@ static void refresh_cache_done (PkClient *client, GAsyncResult *res, gpointer da
     if (!error)
     {
         pkerror = pk_results_get_error_code (results);
+        g_object_unref (results);
         if (!pkerror)
         {
             next_update (client, INSTALL_LANGUAGES);
@@ -1715,7 +1718,9 @@ static void refresh_cache_done (PkClient *client, GAsyncResult *res, gpointer da
 
 static void refresh_cache_retry_done (PkClient *client, GAsyncResult *res, gpointer data)
 {
-    if (!error_handler (NULL, client, res, _("checking for updates"))) return;
+    PkResults *results = error_handler (NULL, client, res, _("checking for updates"));
+    if (!results) return;
+    g_object_unref (results);
     next_update (client, INSTALL_LANGUAGES);
 }
 
@@ -1725,6 +1730,7 @@ static void resolve_lang_done (PkClient *client, GAsyncResult *res, gpointer dat
     if (!results) return;
 
     PkPackageSack *sack = pk_results_get_package_sack (results);
+    g_object_unref (results);
 
     if (pk_package_sack_get_size (sack) > 0)
     {
@@ -1741,7 +1747,9 @@ static void resolve_lang_done (PkClient *client, GAsyncResult *res, gpointer dat
 
 static void install_lang_done (PkTask *task, GAsyncResult *res, gpointer data)
 {
-    if (!error_handler (task, NULL, res, _("installing languages"))) return;
+    PkResults *results = error_handler (task, NULL, res, _("installing languages"));
+    if (!results) return;
+    g_object_unref (results);
     next_update (PK_CLIENT (task), INSTALL_BROWSER);
 }
 
@@ -1751,6 +1759,7 @@ static void resolve_browser_done (PkClient *client, GAsyncResult *res, gpointer 
     if (!results) return;
 
     PkPackageSack *sack = pk_results_get_package_sack (results);
+    g_object_unref (results);
 
     if (pk_package_sack_get_size (sack) > 0)
     {
@@ -1774,7 +1783,9 @@ static void resolve_browser_done (PkClient *client, GAsyncResult *res, gpointer 
 
 static void install_browser_done (PkTask *task, GAsyncResult *res, gpointer data)
 {
-    if (!error_handler (task, NULL, res, browsers ? _("uninstalling browser") : _("installing browser"))) return;
+    PkResults *results = error_handler (task, NULL, res, browsers ? _("uninstalling browser") : _("installing browser"));
+    if (!results) return;
+    g_object_unref (results);
     next_update (PK_CLIENT (task), INSTALL_UPDATES);
 }
 
@@ -1785,6 +1796,7 @@ static void check_updates_done (PkClient *client, GAsyncResult *res, gpointer da
 
     PkPackageSack *sack = pk_results_get_package_sack (results);
     PkPackageSack *fsack = pk_package_sack_filter (sack, filter_fn, NULL);
+    g_object_unref (results);
 
     if (pk_package_sack_get_size (fsack) > 0)
     {
@@ -1802,7 +1814,9 @@ static void check_updates_done (PkClient *client, GAsyncResult *res, gpointer da
 
 static void do_updates_done (PkTask *task, GAsyncResult *res, gpointer data)
 {
-    if (!error_handler (task, NULL, res, _("getting updates"))) return;
+    PkResults *results = error_handler (task, NULL, res, _("getting updates"));
+    if (!results) return;
+    g_object_unref (results);
 
     message (_("System is up to date"), MSG_TERM);
 }
@@ -1823,7 +1837,8 @@ static gboolean ntp_check (gpointer data)
     if (clock_synced ())
     {
         message (_("Checking for updates - please wait..."), MSG_PULSE);
-        g_thread_new (NULL, refresh_update_cache, NULL);
+        GThread *thread = g_thread_new (NULL, refresh_update_cache, NULL);
+        g_thread_unref (thread);
         return FALSE;
     }
     // trigger a resync
@@ -1969,6 +1984,7 @@ static void process_next (void)
     const char *ccptr;
     char *wc, *text;
     int secure, connected;
+    GThread *thread;
 
     last_btn = NEXT_BTN;
     switch (gtk_notebook_get_current_page (GTK_NOTEBOOK (wizard_nb)))
@@ -2024,7 +2040,8 @@ static void process_next (void)
                                 || g_strcmp0 (init_var, var))
                             {
                                 message (_("Setting location - please wait..."), MSG_PULSE);
-                                g_thread_new (NULL, set_locale, NULL);
+                                thread = g_thread_new (NULL, set_locale, NULL);
+                                g_thread_unref (thread);
                             }
                             else change_page (FORWARD);
                             break;
@@ -2143,7 +2160,8 @@ static void process_next (void)
                                 if (clock_synced ())
                                 {
                                     message (_("Checking for updates - please wait..."), MSG_PULSE);
-                                    g_thread_new (NULL, refresh_update_cache, NULL);
+                                    thread = g_thread_new (NULL, refresh_update_cache, NULL);
+                                    g_thread_unref (thread);
                                 }
                                 else
                                 {
@@ -2158,7 +2176,8 @@ static void process_next (void)
         case PAGE_DONE :    nm_stop_scan ();
                             message (_("Launching desktop - please wait..."), MSG_PULSE);
                             gtk_widget_hide (main_dlg);
-                            g_thread_new (NULL, final_setup, NULL);
+                            thread = g_thread_new (NULL, final_setup, NULL);
+                            g_thread_unref (thread);
                             break;
     }
 
