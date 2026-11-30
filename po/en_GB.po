@@ -466,8 +466,8 @@ msgid ""
 "Both the Chromium and Firefox web browsers are preinstalled on Raspberry Pi "
 "OS. Select the one you prefer to use."
 msgstr ""
-"Both the Chromium and Firefox web browsers are preinstalled on Raspberry Pi "
-"OS. Select the one you prefer to use."
+"Both the Chromium and Firefox web browsers are installed on this image. "
+"Select the one you prefer to use."
 
 #: ../data/piwiz.ui.h:54
 msgid "Default Browser:"
