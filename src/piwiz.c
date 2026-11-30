@@ -56,9 +56,10 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define PAGE_OSCAN 3
 #define PAGE_WIFIAP 4
 #define PAGE_WIFIPSK 5
-#define PAGE_BROWSER 6
-#define PAGE_UPDATE 7
-#define PAGE_DONE 8
+#define PAGE_BROWSC 6
+#define PAGE_BROWSI 7
+#define PAGE_UPDATE 8
+#define PAGE_DONE 9
 
 #define NEXT_BTN 0
 #define SKIP_BTN 1
@@ -112,7 +113,7 @@ static GtkWidget *pwd_hide, *psk_hide, *eng_chk, *uskey_chk;
 static GtkWidget *uscan1_sw, *uscan2_sw, *uscan2_box;
 static GtkWidget *rename_title, *rename_info, *rename_prompt;
 static GtkWidget *done_title, *done_info, *done_prompt;
-static GtkWidget *chromium_rb, *firefox_rb, *nobrowse_rb;
+static GtkWidget *chromium_rb, *firefox_rb, *nobrowse_rb, *uninstall_chk;
 
 /* Lists for localisation */
 
@@ -135,6 +136,7 @@ gint conn_timeout = 0, pulse_timer = 0;
 gboolean is_pi = TRUE;
 int last_btn = NEXT_BTN;
 int calls;
+int browsers;
 
 GdkCursor *watch;
 gulong commit_handler;
@@ -1552,6 +1554,12 @@ static void progress (PkProgress *progress, PkProgressType type, gpointer data)
                                                             gtk_progress_bar_pulse (GTK_PROGRESS_BAR (msg_pb));
                                                         break;
 
+                case PK_ROLE_ENUM_REMOVE_PACKAGES :     if (status == PK_STATUS_ENUM_REMOVE || status == PK_STATUS_ENUM_RUNNING)
+                                                            message (_("Uninstalling browser - please wait..."), percent);
+                                                        else
+                                                            gtk_progress_bar_pulse (GTK_PROGRESS_BAR (msg_pb));
+                                                        break;
+
                 default :                               gtk_progress_bar_pulse (GTK_PROGRESS_BAR (msg_pb));
                                                         break;
             }
@@ -1616,7 +1624,18 @@ static void next_update (PkClient *client, update_type update_stage)
             }
 
         case INSTALL_BROWSER:
-            if (!gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (nobrowse_rb)))
+            if (browsers && gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (uninstall_chk)))
+            {
+                if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (chromium_rb))) lpack = g_strdup ("firefox");
+                else lpack = g_strdup ("chromium");
+                pack_array = g_strsplit (lpack, " ", -1);
+                message (_("Uninstalling browser - please wait..."), MSG_PULSE);
+                pk_client_resolve_async (client, pk_bitfield_from_enums (PK_FILTER_ENUM_ARCH, PK_FILTER_ENUM_INSTALLED, -1), pack_array, NULL, (PkProgressCallback) progress, (void *) INSTALL_BROWSER, (GAsyncReadyCallback) resolve_browser_done, NULL);
+                g_strfreev (pack_array);
+                g_free (lpack);
+                break;
+            }
+            else if (!browsers && !gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (nobrowse_rb)))
             {
                 if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (chromium_rb))) lpack = g_strdup ("chromium");
                 else lpack = g_strdup ("firefox");
@@ -1735,10 +1754,17 @@ static void resolve_browser_done (PkClient *client, GAsyncResult *res, gpointer 
 
     if (pk_package_sack_get_size (sack) > 0)
     {
-        message (_("Downloading browser - please wait..."), MSG_PULSE);
-
         gchar **ids = pk_package_sack_get_ids (sack);
-        pk_task_install_packages_async (PK_TASK (client), ids, NULL, (PkProgressCallback) progress, (void *) INSTALL_BROWSER, (GAsyncReadyCallback) install_browser_done, NULL);
+        if (browsers)
+        {
+            message (_("Uninstalling browser - please wait..."), MSG_PULSE);
+            pk_task_remove_packages_async (PK_TASK (client), ids, TRUE, TRUE, NULL, (PkProgressCallback) progress, (void *) INSTALL_BROWSER, (GAsyncReadyCallback) install_browser_done, NULL);
+        }
+        else
+        {
+            message (_("Downloading browser - please wait..."), MSG_PULSE);
+            pk_task_install_packages_async (PK_TASK (client), ids, NULL, (PkProgressCallback) progress, (void *) INSTALL_BROWSER, (GAsyncReadyCallback) install_browser_done, NULL);
+        }
         g_strfreev (ids);
     }
     else next_update (client, INSTALL_UPDATES);
@@ -1748,7 +1774,7 @@ static void resolve_browser_done (PkClient *client, GAsyncResult *res, gpointer 
 
 static void install_browser_done (PkTask *task, GAsyncResult *res, gpointer data)
 {
-    if (!error_handler (task, NULL, res, _("installing browser"))) return;
+    if (!error_handler (task, NULL, res, browsers ? _("uninstalling browser") : _("installing browser"))) return;
     next_update (PK_CLIENT (task), INSTALL_UPDATES);
 }
 
@@ -1879,7 +1905,10 @@ static void page_changed (GtkNotebook *notebook, GtkWidget *page, int pagenum, g
         case PAGE_UPDATE :  gtk_widget_show (skip_btn);
                             break;
 
-        case PAGE_BROWSER : break;
+        case PAGE_BROWSC :  gtk_widget_set_visible (uninstall_chk, net_available ());
+                            break;
+
+        case PAGE_BROWSI :  break;
     }
 
     // restore the keyboard focus
@@ -1903,10 +1932,15 @@ static gboolean page_shown (int page)
 
         case PAGE_WIFIPSK : return FALSE;
 
+        case PAGE_BROWSC :  if (browsers > 1) return TRUE;
+                            else return FALSE;
+
+        case PAGE_BROWSI :  if (browsers == 0) return TRUE;
+                            else return FALSE;
+
         case PAGE_INTRO :
         case PAGE_LOCALE :
         case PAGE_PASSWD :
-        case PAGE_BROWSER :
         case PAGE_UPDATE :
         case PAGE_DONE :
         default :           return TRUE;
@@ -2094,7 +2128,14 @@ static void process_next (void)
                             nm_connect_wifi (ccptr);
                             break;
 
-        case PAGE_BROWSER : change_page (FORWARD);
+        case PAGE_BROWSC :  if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (chromium_rb)))
+                                vsystem ("sudo raspi-config nonint do_browser chromium %s", init_user);
+                            else
+                                vsystem ("sudo raspi-config nonint do_browser firefox %s", init_user);
+                            change_page (FORWARD);
+                            break;
+
+        case PAGE_BROWSI :  change_page (FORWARD);
                             break;
 
         case PAGE_UPDATE :  if (net_available ())
@@ -2167,12 +2208,17 @@ static void process_skip (void)
 
         case PAGE_UPDATE :  gchar *buf = g_strdup_printf ("check-language-support -l %s_%s", lc, cc);
                             gchar *lpack = get_shell_string (buf, TRUE);
-                            gboolean noinst = gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (nobrowse_rb));
-                            if (lpack && !noinst)
-                                message (_("If installing updates is skipped, the selected browser and translation files will not be installed."), MSG_TERM);
-                            else if (lpack)
-                                message (_("If installing updates is skipped, translation files will not be installed."), MSG_TERM);
-                            else if (!noinst)
+                            gboolean uninst = browsers && gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (uninstall_chk));
+                            gboolean inst = !browsers && !gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (nobrowse_rb));
+                            if (lpack)
+                            {
+                                if (uninst) message (_("If installing updates is skipped, translation files will not be installed, and the unused browser will not be uninstalled."), MSG_TERM);
+                                else if (inst) message (_("If installing updates is skipped, the selected browser and translation files will not be installed."), MSG_TERM);
+                                else message (_("If installing updates is skipped, translation files will not be installed."), MSG_TERM);
+                            }
+                            else if (uninst)
+                                message (_("If installing updates is skipped, the unused browser will not be uninstalled."), MSG_TERM);
+                            else if (inst)
                                 message (_("If installing updates is skipped, the selected browser will not be installed."), MSG_TERM);
                             else change_page (FORWARD);
                             g_free (buf);
@@ -2476,6 +2522,10 @@ int main (int argc, char *argv[])
 
     read_inits ();
 
+    browsers = 0;
+    if (!vsystem ("raspi-config nonint is_installed chromium")) browsers++;
+    if (!vsystem ("raspi-config nonint is_installed firefox")) browsers++;
+
     // GTK setup
     gtk_init (&argc, &argv);
     gtk_icon_theme_prepend_search_path (gtk_icon_theme_get_default(), PACKAGE_DATA_DIR);
@@ -2522,9 +2572,10 @@ int main (int argc, char *argv[])
     done_title = (GtkWidget *) gtk_builder_get_object (builder, "p6title");
     done_info = (GtkWidget *) gtk_builder_get_object (builder, "p6info");
     done_prompt = (GtkWidget *) gtk_builder_get_object (builder, "p6prompt");
-    nobrowse_rb = (GtkWidget *) gtk_builder_get_object (builder, "p8rbnone");
-    chromium_rb = (GtkWidget *) gtk_builder_get_object (builder, "p8rbcr");
-    firefox_rb = (GtkWidget *) gtk_builder_get_object (builder, "p8rbff");
+    chromium_rb = (GtkWidget *) gtk_builder_get_object (builder, browsers == 0 ? "p9rbcr" : "p8rbcr");
+    firefox_rb = (GtkWidget *) gtk_builder_get_object (builder, browsers == 0 ? "p9rbff" : "p8rbff");
+    nobrowse_rb = (GtkWidget *) gtk_builder_get_object (builder, "p9rbnone");
+    uninstall_chk = (GtkWidget *) gtk_builder_get_object (builder, "p8chuninst");
 
     pwd_hide = (GtkWidget *) gtk_builder_get_object (builder, "p2check");
     g_signal_connect (pwd_hide, "toggled", G_CALLBACK (pwd_toggle), NULL);
@@ -2541,6 +2592,7 @@ int main (int argc, char *argv[])
     gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (eng_chk), FALSE);
     gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (uskey_chk), FALSE);
     gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (nobrowse_rb), TRUE);
+    gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (uninstall_chk), FALSE);
 
     // set up underscan
     uscan1_sw = (GtkWidget *) gtk_builder_get_object (builder, "p7switch1");
