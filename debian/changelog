@@ -1,3 +1,9 @@
+piwiz (1.14) trixie; urgency=medium
+
+  * Handle default browser selection and uninstall
+
+ -- Simon Long <simon@raspberrypi.com>  Mon, 30 Nov 2026 13:12:13 +0000
+
 piwiz (1.13) trixie; urgency=medium
 
   * Merge browser changes into rch
