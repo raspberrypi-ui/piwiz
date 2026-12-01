@@ -1,3 +1,9 @@
+piwiz (1.15) trixie; urgency=medium
+
+  * MOdify for latest rcn
+
+ -- Simon Long <simon@raspberrypi.com>  Tue, 01 Dec 2026 09:00:43 +0000
+
 piwiz (1.14) trixie; urgency=medium
 
   * Handle default browser selection and uninstall

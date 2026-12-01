@@ -718,7 +718,7 @@ static gpointer set_locale (gpointer data)
     // set timezone
     if (g_strcmp0 (init_tz, city))
     {
-        vsystem ("sudo rcn nonint set_timezone %s", city);
+        vsystem ("sudo rcn set_timezone %s", city);
         if (init_tz)
         {
             g_free (init_tz);
@@ -729,7 +729,7 @@ static gpointer set_locale (gpointer data)
     // set keyboard
     if (g_strcmp0 (init_kb, lay) || g_strcmp0 (init_var, var))
     {
-        vsystem ("sudo rcn nonint set_keyboard pc105 %s %s", lay, var);
+        vsystem ("sudo rcn set_keyboard pc105 %s %s", lay, var);
         if (init_kb)
         {
             g_free (init_kb);
@@ -745,7 +745,7 @@ static gpointer set_locale (gpointer data)
     // set locale
     if (g_strcmp0 (init_country, cc) || g_strcmp0 (init_lang, lc))
     {
-        vsystem ("sudo rcn nonint set_locale %s_%s%s", lc, cc, ext);
+        vsystem ("sudo rcn set_locale %s_%s%s", lc, cc, ext);
         if (init_country)
         {
             g_free (init_country);
@@ -2031,7 +2031,7 @@ static void process_next (void)
                             // set wifi country - this is quick, so no need for warning
                             if (wifi_if)
                             {
-                                vsystem ("sudo rcn nonint set_wifi_country %s", wc);
+                                vsystem ("sudo rcn set_wifi_country %s", wc);
                             }
                             g_free (wc);
 
@@ -2146,9 +2146,9 @@ static void process_next (void)
                             break;
 
         case PAGE_BROWSC :  if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (chromium_rb)))
-                                vsystem ("sudo raspi-config nonint do_browser chromium %s", init_user);
+                                vsystem ("sudo rcn set_browser chromium %s", init_user);
                             else
-                                vsystem ("sudo raspi-config nonint do_browser firefox %s", init_user);
+                                vsystem ("sudo rcn set_browser firefox %s", init_user);
                             change_page (FORWARD);
                             break;
 
@@ -2376,17 +2376,9 @@ static void uscan_toggle (GtkSwitch *sw, gpointer, gpointer)
 {
     int enable = gtk_switch_get_active (sw) ? 0 : 1;
     if (GTK_WIDGET (sw) == uscan2_sw)
-        vsystem ("sudo rcn nonint set_overscan_kms 2 %d", enable);
+        vsystem ("sudo rcn set_overscan_kms 2 %d", enable);
     else
-        vsystem ("sudo rcn nonint set_overscan_kms 1 %d", enable);
-}
-
-static int num_screens (void)
-{
-    if (wm != WM_OPENBOX)
-        return get_status ("wlr-randr | grep -cv '^ '");
-    else
-        return get_status ("xrandr -q | grep -cw connected");
+        vsystem ("sudo rcn set_overscan_kms 1 %d", enable);
 }
 
 /* PulseAudio control */
@@ -2525,7 +2517,7 @@ int main (int argc, char *argv[])
     bind_textdomain_codeset (GETTEXT_PACKAGE, "UTF-8");
     textdomain (GETTEXT_PACKAGE);
 
-    if (vsystem ("rcn nonint get_matching_pis XX > /dev/null")) is_pi = FALSE;
+    if (vsystem ("rcn get_matching_pis XX > /dev/null")) is_pi = FALSE;
     if (getenv ("WAYLAND_DISPLAY")) wm = WM_LABWC;
     else wm = WM_OPENBOX;
 
@@ -2542,8 +2534,8 @@ int main (int argc, char *argv[])
     read_inits ();
 
     browsers = 0;
-    if (!vsystem ("raspi-config nonint is_installed chromium")) browsers++;
-    if (!vsystem ("raspi-config nonint is_installed firefox")) browsers++;
+    if (!vsystem ("rcn get_installed chromium > /dev/null")) browsers++;
+    if (!vsystem ("rcn get_installed firefox > /dev/null")) browsers++;
 
     // GTK setup
     gtk_init (&argc, &argv);
@@ -2617,11 +2609,11 @@ int main (int argc, char *argv[])
     uscan1_sw = (GtkWidget *) gtk_builder_get_object (builder, "p7switch1");
     uscan2_sw = (GtkWidget *) gtk_builder_get_object (builder, "p7switch2");
     uscan2_box  = (GtkWidget *) gtk_builder_get_object (builder, "p7hbox2");
-    gtk_switch_set_active (GTK_SWITCH (uscan1_sw), !get_status ("rcn nonint get_overscan_kms 1"));
-    gtk_switch_set_active (GTK_SWITCH (uscan2_sw), !get_status ("rcn nonint get_overscan_kms 2"));
+    gtk_switch_set_active (GTK_SWITCH (uscan1_sw), !get_status ("rcn get_overscan_kms 1"));
+    gtk_switch_set_active (GTK_SWITCH (uscan2_sw), !get_status ("rcn get_overscan_kms 2"));
     g_signal_connect (uscan1_sw, "notify::active", G_CALLBACK (uscan_toggle), NULL);
     g_signal_connect (uscan2_sw, "notify::active", G_CALLBACK (uscan_toggle), NULL);
-    if (num_screens () != 2) gtk_widget_hide (uscan2_box);
+    if (get_status ("rcn get_num_screens") != 2) gtk_widget_hide (uscan2_box);
 
     // set up the locale combo boxes
     read_locales ();
